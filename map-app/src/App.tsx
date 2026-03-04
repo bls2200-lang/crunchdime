@@ -4,6 +4,7 @@ import './App.css'
 
 const MAP_CENTER: [number, number] = [-74.2719, 40.7282] // 07040 - Maplewood, NJ
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN as string | undefined
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
 
 // Approximate bounds for Maplewood (07040) to fit on load
 const MAP_BOUNDS: mapboxgl.LngLatBoundsLike = [
@@ -24,6 +25,8 @@ function App() {
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return
+    let disposed = false
+    const abortController = new AbortController()
 
     if (!MAPBOX_TOKEN) {
       // eslint-disable-next-line no-console
@@ -58,21 +61,12 @@ function App() {
       }),
     )
 
-    // Fit Maplewood (07040) when the map loads
-    map.on('load', () => {
-      map.fitBounds(MAP_BOUNDS, {
-        padding: 80,
-        duration: 1200,
-        pitch: 0,
-        bearing: 0,
-      })
-    })
-
     const restaurantMarkers: mapboxgl.Marker[] = []
     const restaurantPopups: mapboxgl.Popup[] = []
 
     const fetchRestaurants = async () => {
       try {
+        if (disposed) return
         const params = new URLSearchParams({
           lat: RESTAURANTS_CENTER.lat.toString(),
           lng: RESTAURANTS_CENTER.lng.toString(),
@@ -80,7 +74,8 @@ function App() {
         })
 
         const response = await fetch(
-          `http://localhost:3001/api/restaurants?${params.toString()}`,
+          `${API_BASE_URL}/api/restaurants?${params.toString()}`,
+          { signal: abortController.signal },
         )
 
         if (!response.ok) {
@@ -103,6 +98,7 @@ function App() {
         const results = data.results ?? []
 
         results.forEach((place) => {
+          if (disposed) return
           const lat = place.geometry?.location?.lat
           const lng = place.geometry?.location?.lng
           if (typeof lat !== 'number' || typeof lng !== 'number') return
@@ -162,14 +158,26 @@ function App() {
           restaurantPopups.push(popup)
         })
       } catch (error) {
+        if (abortController.signal.aborted) return
         // eslint-disable-next-line no-console
         console.error('Error fetching restaurants from backend', error)
       }
     }
 
-    void fetchRestaurants()
+    // Fit Maplewood (07040) and load markers after map is ready
+    map.on('load', () => {
+      map.fitBounds(MAP_BOUNDS, {
+        padding: 80,
+        duration: 1200,
+        pitch: 0,
+        bearing: 0,
+      })
+      void fetchRestaurants()
+    })
 
     return () => {
+      disposed = true
+      abortController.abort()
       restaurantMarkers.forEach((marker) => marker.remove())
       restaurantPopups.forEach((popup) => popup.remove())
       map.remove()

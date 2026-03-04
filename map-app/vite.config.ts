@@ -10,6 +10,11 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       proxy: {
+        '/api/restaurants': {
+          target: 'http://localhost:3001',
+          changeOrigin: true,
+          secure: false,
+        },
         '/api/places-nearby': {
           target: 'https://places.googleapis.com',
           changeOrigin: true,
